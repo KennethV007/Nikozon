@@ -627,6 +627,10 @@ body {
   border-radius: 10px;
 }
 
+.checkout-error {
+  margin-top: 16px;
+}
+
 .success {
   text-align: center;
 }

@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1777326907611,
+    "user": {
+      "id": 1777324774657,
+      "name": "Niko",
+      "email": "niko@tester.com"
+    },
+    "items": [
+      {
+        "id": 1,
+        "name": "Wireless Headphones",
+        "price": 49.99,
+        "quantity": 1
+      }
+    ],
+    "total": 49.99,
+    "createdAt": "2026-04-27T21:55:07.611Z"
+  }
+]

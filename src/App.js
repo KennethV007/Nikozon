@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import './App.css';
+import AuthPage from "./AuthPage";
+
 
 const products = [
   {
@@ -45,6 +47,8 @@ const products = [
 ];
 
 const cartIcon = '\u{1F6D2}';
+const API_BASE = 'http://localhost:5000/api/auth';
+const ORDERS_API_BASE = 'http://localhost:5000/api/orders';
 
 function formatMoney(value) {
   return new Intl.NumberFormat('en-US', {
@@ -154,6 +158,7 @@ function CartDrawer({
 }
 
 function HomePage({
+  currentUser,
   cartItems,
   cartCount,
   cartOpen,
@@ -164,6 +169,7 @@ function HomePage({
   onDecrease,
   onRemove,
   onCheckout,
+  onLogout,
   cartTotal,
 }) {
   return (
@@ -184,6 +190,11 @@ function HomePage({
           <span className="cart-button-label">Cart</span>
           {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
         </button>
+        {currentUser && (
+          <button type="button" className="text-button auth-status" onClick={onLogout}>
+            {currentUser.name} - Logout
+          </button>
+        )}
       </header>
 
       <div className="banner">
@@ -235,8 +246,10 @@ function HomePage({
 }
 
 function CheckoutPage({
+  currentUser,
   cartItems,
   cartTotal,
+  checkoutError,
   onBuy,
   onIncrease,
   onDecrease,
@@ -261,7 +274,7 @@ function CheckoutPage({
         <div className="checkout-main">
           <section className="info-block">
             <h3>Shipping Address</h3>
-            <p>John Doe</p>
+            <p>{currentUser?.name || 'John Doe'}</p>
             <p>123 Main Street</p>
             <p>Springfield, IL 62701</p>
           </section>
@@ -302,6 +315,8 @@ function CheckoutPage({
           </div>
         </aside>
       </div>
+
+      {checkoutError && <p className="auth-error checkout-error">{checkoutError}</p>}
 
       <button className="btn buy-btn" type="button" onClick={onBuy} disabled={cartItems.length === 0}>
         Place Order
@@ -416,12 +431,66 @@ function PaymentChoice() {
 }
 
 function App() {
-  const [page, setPage] = useState('home');
+  const [currentUser, setCurrentUser] = useState(() => {
+    const savedUser = localStorage.getItem('currentUser');
+    return savedUser ? JSON.parse(savedUser) : null;
+  });
+  const [page, setPage] = useState('auth');
+  const [authMode, setAuthMode] = useState('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
+
   const [cartItems, setCartItems] = useState([]);
   const [cartOpen, setCartOpen] = useState(false);
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const cartTotal = cartItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
+
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem('currentUser', JSON.stringify(currentUser));
+    }
+  }, [currentUser]);
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+
+    setAuthError('');
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPassword = password.trim();
+    const endpoint = authMode === 'register' ? '/register' : '/login';
+    const payload =
+      authMode === 'register'
+        ? { name: name.trim(), email: normalizedEmail, password: normalizedPassword }
+        : { email: normalizedEmail, password: normalizedPassword };
+
+    try {
+      const response = await fetch(`${API_BASE}${endpoint}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setAuthError(data.message || 'Something went wrong.');
+        return;
+      }
+
+      setCurrentUser(data.user);
+      setPage('home');
+    } catch (error) {
+      setAuthError('Could not reach the server. Is the backend running?');
+      return;
+    }
+  }
 
   function addToCart(product) {
     setCartItems((currentCart) => {
@@ -478,22 +547,83 @@ function App() {
     setCartOpen(false);
   }
 
-  function finishOrder() {
+  async function handlePlaceOrder() {
+    if (!currentUser || cartItems.length === 0) {
+      setCheckoutError('Please log in and make sure your cart has items.');
+      return;
+    }
+
+    setCheckoutError('');
+
+    try {
+      const response = await fetch(ORDERS_API_BASE, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          user: currentUser,
+          items: cartItems,
+          total: cartTotal,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setCheckoutError(data.message || 'Could not save the order.');
+        return;
+      }
+
+      setCartItems([]);
+      setPage('success');
+    } catch (error) {
+      setCheckoutError('Could not reach the order server. Is the backend running?');
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('currentUser');
+    setCurrentUser(null);
+    setPage('auth');
+    setName('');
+    setEmail('');
+    setPassword('');
+    setAuthMode('login');
     setCartItems([]);
-    setPage('success');
+    setCartOpen(false);
+  }
+
+  if (page === 'auth') {
+    return (
+        <AuthPage
+            mode={authMode}
+            email={email}
+            password={password}
+            name={name}
+            error={authError}
+            onModeChange={setAuthMode}
+            onEmailChange={setEmail}
+            onPasswordChange={setPassword}
+            onNameChange={setName}
+            onSubmit={handleAuthSubmit}
+        />
+    );
   }
 
   if (page === 'checkout') {
     return (
-      <CheckoutPage
-        cartItems={cartItems}
-        cartTotal={cartTotal}
-        onBuy={finishOrder}
-        onIncrease={increaseQuantity}
-        onDecrease={decreaseQuantity}
-        onRemove={removeFromCart}
-        onBackToShop={returnToShop}
-      />
+        <CheckoutPage
+            currentUser={currentUser}
+            cartItems={cartItems}
+            cartTotal={cartTotal}
+            checkoutError={checkoutError}
+            onBuy={handlePlaceOrder}
+            onIncrease={increaseQuantity}
+            onDecrease={decreaseQuantity}
+            onRemove={removeFromCart}
+            onBackToShop={returnToShop}
+        />
     );
   }
 
@@ -502,7 +632,8 @@ function App() {
   }
 
   return (
-    <HomePage
+      <HomePage
+      currentUser={currentUser}
       cartItems={cartItems}
       cartCount={cartCount}
       cartOpen={cartOpen}
@@ -513,6 +644,7 @@ function App() {
       onDecrease={decreaseQuantity}
       onRemove={removeFromCart}
       onCheckout={openCheckout}
+      onLogout={handleLogout}
       cartTotal={cartTotal}
     />
   );
